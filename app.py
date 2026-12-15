@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify, session
+from flask import Flask, request, jsonify, session, render_template, redirect, url_for
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
@@ -101,10 +101,74 @@ def valid_coordinates(latitude, longitude):
 
 @app.route("/", methods=["GET"])
 def home():
-    return jsonify({
-        "message": "Welcome to City Complaint & Issue Reporting System",
-        "status": "Backend running successfully"
-    })
+    return render_template("index.html")
+
+
+def page_for_signed_in_user(template, required_role=None):
+    """Render a frontend page only for an authenticated, appropriately scoped user."""
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect(url_for("login_page"))
+
+    user = db.session.get(User, user_id)
+    if not user:
+        session.clear()
+        return redirect(url_for("login_page"))
+
+    if required_role and user.role != required_role:
+        return redirect(url_for("dashboard_page"))
+
+    return render_template(template)
+
+
+@app.route("/login")
+def login_page():
+    if session.get("user_id"):
+        user = db.session.get(User, session["user_id"])
+        if user:
+            return redirect(url_for("dashboard_page"))
+        session.clear()
+    return render_template("login.html")
+
+
+@app.route("/register")
+def register_page():
+    return render_template("register.html")
+
+
+@app.route("/dashboard")
+def dashboard_page():
+    user = db.session.get(User, session["user_id"]) if session.get("user_id") else None
+    if not user:
+        if session.get("user_id"):
+            session.clear()
+        return redirect(url_for("login_page"))
+    return redirect(url_for("admin_page" if user.role == "admin" else "citizen_dashboard_page"))
+
+
+@app.route("/citizen/dashboard")
+def citizen_dashboard_page():
+    return page_for_signed_in_user("citizen_dashboard.html", "citizen")
+
+
+@app.route("/complaints/new")
+def submit_complaint_page():
+    return page_for_signed_in_user("submit_complaint.html", "citizen")
+
+
+@app.route("/complaints")
+def my_complaints_page():
+    return page_for_signed_in_user("my_complaints.html", "citizen")
+
+
+@app.route("/admin")
+def admin_page():
+    return page_for_signed_in_user("admin_dashboard.html", "admin")
+
+
+@app.route("/map")
+def map_page():
+    return page_for_signed_in_user("map.html")
 
 
 # ==========================================
